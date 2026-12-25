@@ -1,0 +1,45 @@
+# ns: crm-ms-dev on the team minikube (192.168.0.101); reachable only inside the cluster
+deployment:
+  replicaCount: 1
+
+pod:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 512Mi
+
+  env:
+    # pod identity on traces and metrics: the dev OTel agent is outside the cluster and cannot look it up
+    # (on staging and prod the agent's k8s_attributes adds it)
+    - name: POD_UID
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.uid
+    - name: POD_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    - name: POD_NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+    - name: OTEL_RESOURCE_ATTRIBUTES
+      value: k8s.pod.uid=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)
+
+# Every setting comes from Vault (keys: helm/vault-keys.md). store vault-backend (mount secret);
+# the shared paths also hold the hosts and ports of PostgreSQL and RabbitMQ. Valkey is reached through Sentinel in the
+# namespace (names default in application.yml), so shared/valkey* only add the passwords; the latif minikube keeps the
+# plain REDIS_HOST of shared/valkey with SPRING_MAIN_CLOUD_PLATFORM=none in shared/common.
+externalSecret:
+  remoteKey: crm-ms-dev/rrn-service
+  sharedKeys:
+    # SPRING_PROFILES_ACTIVE, the same for every service of dev
+    - crm-ms-dev/shared/common
+    - crm-ms-dev/shared/valkey
+    - crm-ms-dev/shared/valkey-state
+    - crm-ms-dev/shared/rabbitmq
+    - crm-ms-dev/shared/observability
+    # client_secret, mounted as /etc/crm/client/secret (values.yaml)
+    - crm-ms-dev/clients/rrn-service

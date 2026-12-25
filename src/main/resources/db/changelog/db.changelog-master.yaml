@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - include: { file: changes/001-create-module.sql, relativeToChangelogFile: true }
+  - include: { file: changes/002-create-ref-terminal-type.sql, relativeToChangelogFile: true }
+  - include: { file: changes/003-create-terminal.sql, relativeToChangelogFile: true }
+  - include: { file: changes/004-create-rrn-exception.sql, relativeToChangelogFile: true }
+  - include: { file: changes/005-create-rrn-operation.sql, relativeToChangelogFile: true }
+  - include: { file: changes/006-create-module-history.sql, relativeToChangelogFile: true }
+  - include: { file: changes/007-create-terminal-module.sql, relativeToChangelogFile: true }
+  - include: { file: changes/008-create-rrn-operation-protocol.sql, relativeToChangelogFile: true }
+  - include: { file: changes/009-create-terminal-protocol.sql, relativeToChangelogFile: true }
+  - include: { file: changes/010-create-ref-terminal-type-history.sql, relativeToChangelogFile: true }
+  - include: { file: changes/011-create-terminal-history.sql, relativeToChangelogFile: true }
+  - include: { file: changes/012-create-rrn-exception-history.sql, relativeToChangelogFile: true }
+  - include: { file: changes/013-create-rrn-operation-history.sql, relativeToChangelogFile: true }

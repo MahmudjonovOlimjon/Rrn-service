@@ -1,0 +1,24 @@
+# ns: crm-ms (prod cluster). Every setting comes from Vault (helm/vault-keys.md).
+# base-chart has no HPA: fixed replicas, at least 2 so a node drain is no downtime
+deployment:
+  replicaCount: 2
+
+pod:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
+
+externalSecret:
+  remoteKey: crm-ms-prod/rrn-service
+  sharedKeys:
+    # SPRING_PROFILES_ACTIVE, the same for every service of prod
+    - crm-ms-prod/shared/common
+    - crm-ms-prod/shared/valkey
+    - crm-ms-prod/shared/valkey-state
+    - crm-ms-prod/shared/rabbitmq
+    - crm-ms-prod/shared/observability
+    # client_secret, mounted as /etc/crm/client/secret (values.yaml)
+    - crm-ms-prod/clients/rrn-service

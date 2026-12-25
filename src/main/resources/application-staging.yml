@@ -1,0 +1,39 @@
+# Staging (ns: crm-ms-staging): production-like, but Swagger is open, no masking of the request log and 20% trace sampling.
+# Everything in ${...} comes from the Deployment env / Vault.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWK_SET_URI}
+
+crm:
+  starter:
+    client:
+      token-url: ${AUTH_TOKEN_URL:http://auth-service/internal/v1/auth/service-token}
+      targets:
+        external-service:
+          url: ${EXTERNAL_SERVICE_URL}
+    web:
+      request-logging:
+        # common-web: staging logs plain values to help debugging, prod masks long numbers
+        mask: false
+      mlt:
+        enabled: true
+        url: ${MLT_SERVICE_URL}
+    observability:
+      enabled: true
+      export-enabled: true
+
+logging:
+  level:
+    root: INFO
+    uz.sqb: DEBUG

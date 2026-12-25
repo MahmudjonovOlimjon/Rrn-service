@@ -1,0 +1,127 @@
+spring:
+  application:
+    name: rrn-service
+  profiles:
+    active: dev
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/rrn}
+    username: ${DB_USERNAME:rrn}
+    password: ${DB_PASSWORD:rrn}
+  jpa:
+    open-in-view: false
+  liquibase:
+    # common-data: off by default, this service owns its schema (db/changelog/db.changelog-master.sql)
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
+crm:
+  core:
+    # common-core: service module code, prefix of mlt-service message lookups
+    module-code: RRN
+    exception:
+      include-stack-trace: false
+  path:
+    api: /api/v1/rrn
+    internal: /internal/v1/rrn
+  starter:
+    web:
+      # common-web: locale from Accept-Language (uz, ru, en), X-Trace-Id header, one log line per request
+      default-language: UZ
+      request-logging:
+        enabled: true
+        body: false
+      mlt:
+        enabled: false
+    client:
+      # common-client: one RemoteClient bean per target, named after its key (@Qualifier("external-service")).
+      # Calls to our own services carry a service JWT: this service logs in to auth-service with its client id
+      # (spring.application.name) and the secret in secret-file (a mounted K8s Secret, re-read on every login, so a
+      # rotation needs no restart). Set token-url on staging and prod; unset, calls go out without authentication.
+      # Timeout, bulkhead, circuit breaker and retry (get/put/delete only) are the module defaults, see
+      # crm.starter.client.* in its README.
+      connect-timeout: 1s
+      read-timeout: 3s
+      secret-file: ${CLIENT_SECRET_FILE:/etc/crm/client/secret}
+      targets:
+        # outside systems (IABS too) only through external-service; it retries GET/PUT/DELETE to the provider,
+        # so read-timeout stays above 3 x the provider read-timeout
+        external-service:
+          url: ${EXTERNAL_SERVICE_URL:http://localhost:8083}
+          read-timeout: 20s
+    security:
+      jwt:
+        enabled: true
+        roles-claim: roles
+        authority-prefix: ROLE_
+      # permissions and status from auth-service (Valkey key crm:user-details, then REST) instead of the JWT roles;
+      # on: @PreAuthorize("hasAuthority('CARD_BLOCK')"), unknown or non-ACTIVE user gives 401
+      user-details:
+        enabled: false
+    cache:
+      # common-cache: keys are crm:<spring.application.name>:<cache>::<key>
+      # state: the second Valkey (valkey-state, sessions), read only here: @RequireActiveSession checks the session key
+      # there. Locally one Valkey serves both.
+      state:
+        enabled: true
+        host: ${STATE_REDIS_HOST:localhost}
+        port: ${STATE_REDIS_PORT:6379}
+        password: ${STATE_REDIS_PASSWORD:}
+      default-ttl: 10m
+      local:
+        ttl: 1m
+        max-size: 5000
+    openapi:
+      # common-openapi: Swagger UI at /swagger-ui.html, closed on prod
+      title: RRN service API
+      version: v1
+      description: crm-ms rrn-service
+    observability:
+      enabled: false
+      export-enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+---
+# Every Kubernetes env (dev, test, staging, prod) runs Valkey behind Sentinel under the same names in its own namespace,
+# so the master and nodes default here (a Vault key overrides them); passwords come from crm-ms-<env>/shared/valkey{,-state}.
+# Local runs and the junit tests (Docker runner) are not on Kubernetes and keep the standalone host above.
+# The latif minikube keeps it too: its Vault crm-ms-dev/shared/common sets SPRING_MAIN_CLOUD_PLATFORM=none.
+spring:
+  config:
+    activate:
+      on-cloud-platform: kubernetes
+  data:
+    redis:
+      sentinel:
+        master: ${REDIS_SENTINEL_MASTER:valkey-cache}
+        nodes: ${REDIS_SENTINEL_NODES:valkey-cache-sentinel:26379}
+        username: ${REDIS_SENTINEL_USERNAME:sentinel}
+        password: ${REDIS_SENTINEL_PASSWORD:}
+      password: ${REDIS_PASSWORD}
+crm:
+  starter:
+    cache:
+      state:
+        sentinel:
+          master: ${STATE_REDIS_SENTINEL_MASTER:valkey-state}
+          nodes: ${STATE_REDIS_SENTINEL_NODES:valkey-state-sentinel:26379}
+          username: ${STATE_REDIS_SENTINEL_USERNAME:sentinel}
+          password: ${STATE_REDIS_SENTINEL_PASSWORD:}
+        password: ${STATE_REDIS_PASSWORD}

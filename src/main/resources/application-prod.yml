@@ -1,0 +1,46 @@
+# Production (ns: crm-ms). On this profile the starters also switch on their own prod defaults:
+#   common-web:        long numbers are masked in the request log
+#   common-openapi:    Swagger UI and /v3/api-docs are off, /internal/** is hidden
+#   common-observability: 10% trace sampling
+# Everything in ${...} comes from the Deployment env / Vault; there are no defaults on purpose.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWK_SET_URI}
+
+crm:
+  core:
+    exception:
+      include-stack-trace: false
+  starter:
+    web:
+      request-logging:
+        body: false
+      mlt:
+        enabled: true
+        url: ${MLT_SERVICE_URL}
+    client:
+      token-url: ${AUTH_TOKEN_URL:http://auth-service/internal/v1/auth/service-token}
+      targets:
+        external-service:
+          url: ${EXTERNAL_SERVICE_URL}
+    cache:
+      default-ttl: 30m
+    observability:
+      enabled: true
+      export-enabled: true
+
+logging:
+  level:
+    root: WARN
+    uz.sqb: INFO

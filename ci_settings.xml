@@ -1,0 +1,24 @@
+<settings>
+  <servers>
+    <server>
+      <id>gitlab-maven</id>
+      <configuration>
+        <httpHeaders>
+          <property>
+            <name>Job-Token</name>
+            <value>${env.CI_JOB_TOKEN}</value>
+          </property>
+        </httpHeaders>
+      </configuration>
+    </server>
+  </servers>
+  <!-- sqb only (MAVEN_ARGS adds -s ci_settings.xml where PROXY_HOST is set): common-* from gitlab.sqb.uz, group
+       MAVEN_GROUP (its group CI/CD variable). latif, gitlab.com and local builds read the public gitlab.com URL of the pom -->
+  <mirrors>
+    <mirror>
+      <id>gitlab-maven</id>
+      <mirrorOf>gitlab-maven</mirrorOf>
+      <url>${env.CI_SERVER_URL}/api/v4/groups/${env.MAVEN_GROUP}/-/packages/maven</url>
+    </mirror>
+  </mirrors>
+</settings>

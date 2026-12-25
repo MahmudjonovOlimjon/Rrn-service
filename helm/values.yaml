@@ -1,0 +1,127 @@
+# rrn-service on the DevOps base-chart (CHART: group variable; all keys and defaults in its values.yaml).
+# Deployed with this file plus values-dev|staging|prod.yaml. Namespaces: crm-ms-dev on the team minikube,
+# crm-ms-staging on the test cluster, crm-ms on prod.
+# The release name is the project name: http://<service> inside the namespace.
+# Every env var comes from Vault, secret or not (keys: helm/vault-keys.md): DB and service URLs from
+# crm-ms-<env>/<service>, RabbitMQ address and login and the Valkey passwords from crm-ms-<env>/shared/*.
+# No Ingress: clients reach /api through api-gateway, crm-ms services call /internal directly
+# Lists (pod.env, volumes) are replaced, not merged, by an env file: each env file repeats them whole.
+
+deployment:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  annotations:
+    # Reloader restarts the pods when ESO rotates the secret
+    secret.reloader.stakater.com/reload: rrn-service
+
+pod:
+  # preStop 10s + Spring graceful shutdown 30s
+  terminationGracePeriodSeconds: 45
+
+  # pull secret of the sqb clusters, as in infrastructure/simple-app
+  imagePullSecrets:
+    - name: sqb-gitlab-registry
+    - name: gitlab-registry
+    - name: regcred
+
+  readinessProbe:
+    path: /actuator/health/readiness
+    timeoutSeconds: 3
+    periodSeconds: 5
+  livenessProbe:
+    path: /actuator/health/liveness
+    timeoutSeconds: 3
+  startupProbe:
+    path: /actuator/health/liveness
+    periodSeconds: 5
+    failureThreshold: 30
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  extraPodConfig:
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/instance: rrn-service
+        matchLabelKeys:
+          - pod-template-hash
+  extraContainerConfig:
+    lifecycle:
+      # native sleep (Kubernetes 1.30+): lets the pod leave the EndpointSlice before Tomcat stops
+      preStop:
+        sleep:
+          seconds: 10
+
+# base-chart sets containerPort = port: http is the app's 8080 (probes, NetworkPolicy). Port 80 keeps
+# http://rrn-service working for the callers, as on the crm-service chart.
+service:
+  ports:
+    - name: http
+      port: 8080
+    - name: http-80
+      port: 80
+      targetPort: 8080
+
+# Tomcat and the JVM write to /tmp; the root filesystem is read-only. The service logs in to auth-service for its
+# service JWT on every environment: client_secret of Vault crm-ms-<env>/clients/rrn-service (sharedKeys of each env file) comes with
+# the chart's Secret rrn-service; only that key is mounted, as /etc/crm/client/secret (crm.starter.client.secret-file).
+# No subPath, so the file follows the Secret.
+volumes:
+  - name: tmp
+    mountPath: /tmp
+    spec:
+      emptyDir:
+        sizeLimit: 256Mi
+  - name: client-secret
+    mountPath: /etc/crm/client
+    readOnly: true
+    spec:
+      secret:
+        secretName: rrn-service
+        items:
+          - key: client_secret
+            path: secret
+        defaultMode: 0440
+
+# only pods of this namespace (the crm-ms services)
+networkPolicies:
+  - name: namespace-only
+    policyTypes:
+      - Ingress
+    ingress:
+      - from:
+          - podSelector: {}
+        ports:
+          - port: http
+            protocol: TCP
+
+# Secret env vars from the Secret rrn-service, synced by the chart's ExternalSecret from Vault (paths per env file)
+vault:
+  enabled: true
+  secretName: rrn-service
+
+externalSecret:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault-backend

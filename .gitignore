@@ -1,0 +1,9 @@
+target/
+.idea/
+*.iml
+.m2/
+
+# Claude Code: personal settings and notes (.claude/skills stays in git)
+.claude/settings.local.json
+CLAUDE.local.md
+.superpowers/

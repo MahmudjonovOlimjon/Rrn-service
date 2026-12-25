@@ -1,0 +1,24 @@
+# ns: crm-ms-test on the test cluster: the QA test branch, between dev and staging; mirrors staging. Every setting comes from Vault (helm/vault-keys.md).
+# base-chart has no HPA: fixed replicas
+deployment:
+  replicaCount: 2
+
+pod:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
+
+externalSecret:
+  remoteKey: crm-ms-test/rrn-service
+  sharedKeys:
+    # SPRING_PROFILES_ACTIVE, the same for every service of test
+    - crm-ms-test/shared/common
+    - crm-ms-test/shared/valkey
+    - crm-ms-test/shared/valkey-state
+    - crm-ms-test/shared/rabbitmq
+    - crm-ms-test/shared/observability
+    # client_secret, mounted as /etc/crm/client/secret (values.yaml)
+    - crm-ms-test/clients/rrn-service

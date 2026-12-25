@@ -1,0 +1,24 @@
+# ns: crm-ms-staging on the test cluster, mirrors prod. Every setting comes from Vault (helm/vault-keys.md).
+# base-chart has no HPA: fixed replicas
+deployment:
+  replicaCount: 2
+
+pod:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
+
+externalSecret:
+  remoteKey: crm-ms-staging/rrn-service
+  sharedKeys:
+    # SPRING_PROFILES_ACTIVE, the same for every service of staging
+    - crm-ms-staging/shared/common
+    - crm-ms-staging/shared/valkey
+    - crm-ms-staging/shared/valkey-state
+    - crm-ms-staging/shared/rabbitmq
+    - crm-ms-staging/shared/observability
+    # client_secret, mounted as /etc/crm/client/secret (values.yaml)
+    - crm-ms-staging/clients/rrn-service

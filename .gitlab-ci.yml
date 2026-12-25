@@ -1,0 +1,194 @@
+# simple-app layout plus tests: mvn verify builds the jar, the image copies it, then one deploy job per environment.
+# Defaults; a project or group CI/CD variable with the same name (e.g. CHART_VERSION on mmb_tekmates/backend) wins
+variables:
+  # group registry common-* are read from on sqb (ci_settings.xml); its group CI/CD variable overrides it
+  MAVEN_GROUP: "146182012"
+  APP_NAME: "$CI_PROJECT_NAME"
+  HELM_ARGS: ""
+  GIT_DEPTH: "1"
+  DOCKER_BUILDKIT: 1
+  DOCKER_REGISTRY: "$CI_REGISTRY"
+  TAG: "$CI_PIPELINE_ID-$CI_COMMIT_SHORT_SHA"
+  IMAGE_TAGGED: "$CI_REGISTRY_IMAGE:$TAG"
+  IMAGE_LATEST: "$CI_REGISTRY_IMAGE:latest"
+  IMAGE_BASE: "$CI_REGISTRY_IMAGE"
+  # simple-app names: setting BASE_CHART_PATH / BASE_CHART_VERSION works as in simple-app;
+  # CHART / CHART_VERSION still override them (latif sets CHART with CHART_REPO)
+  BASE_CHART_PATH: "$CI_PROJECT_ROOT_NAMESPACE/infrastructure/base-chart/base-chart"
+  BASE_CHART_VERSION: "v0.0.10"
+  CHART: "oci://$DOCKER_REGISTRY/$BASE_CHART_PATH"
+  CHART_VERSION: "$BASE_CHART_VERSION"
+  DOCKER_BUILD_ARGS: ""
+
+# Proxy: on only where the group CI/CD variable PROXY_HOST is set (gitlab.sqb.uz: PROXY_HOST, PROXY_PORT, NO_PROXY,
+# MAVEN_NON_PROXY_HOSTS). Maven 3.9 ignores HTTP(S)_PROXY and cannot take a variable port in settings.xml,
+# so it gets the proxy as JVM properties through MAVEN_ARGS. MAVEN_ARGS also adds ci_settings.xml there: only sqb
+# reads common-* from its own registry; latif and gitlab.com read the public gitlab.com group of the pom
+.proxy-variables: &proxy-variables
+  MAVEN_ARGS: "-s ci_settings.xml -Daether.connector.http.useSystemProperties=true -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT -Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT -Dhttp.nonProxyHosts=$MAVEN_NON_PROXY_HOSTS"
+  HTTP_PROXY: "http://$PROXY_HOST:$PROXY_PORT/"
+  HTTPS_PROXY: "http://$PROXY_HOST:$PROXY_PORT/"
+  http_proxy: "http://$PROXY_HOST:$PROXY_PORT/"
+  https_proxy: "http://$PROXY_HOST:$PROXY_PORT/"
+  no_proxy: "$NO_PROXY"
+
+# A release tag vX.Y.Z builds the image X.Y.Z, so prod runs a version, not a pipeline id
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/ && $PROXY_HOST
+      variables:
+        <<: *proxy-variables
+        VERSION: "${CI_COMMIT_TAG}"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      variables:
+        VERSION: "${CI_COMMIT_TAG}"
+    - if: $PROXY_HOST
+      variables: *proxy-variables
+    - when: always
+
+stages:
+  - test
+  - build
+  - deploy
+
+test:
+  stage: test
+  image: maven:3.9-eclipse-temurin-25
+  tags:
+    - tekmetes-build-runner
+  variables:
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+    TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+  cache:
+    key: maven
+    paths:
+      - .m2/repository
+    when: always
+  script:
+    # common-* are re-read from the registry every run, never from a stale cache
+    - rm -rf .m2/repository/uz/sqb
+    - if [ -n "$VERSION" ]; then mvn -B versions:set -DnewVersion=${VERSION#v} -DgenerateBackupPoms=false; fi
+    # the checks stay on: no -DskipTests or *.skip=true here
+    - mvn -B verify -Dquality.skip=false -Dcrm.arch.skip=false -DskipTests=false -Dmaven.test.skip=false
+      -Dmaven.test.redirectTestOutputToFile=true
+  # the tested jar goes into the image, so it is built only once; reports help when a test fails
+  artifacts:
+    when: always
+    paths:
+      - target/*.jar
+      - target/surefire-reports/
+    expire_in: 1 day
+  rules:
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+.docker-image-build:
+  stage: build
+  needs: [test]
+  image: docker:24.0.5
+  tags:
+    - tekmetes-build-runner
+  before_script:
+    - if [ -n "$VERSION" ]; then export TAG=${VERSION#v} IMAGE_TAGGED=$CI_REGISTRY_IMAGE:${VERSION#v}; fi
+    - docker login -u $CI_REGISTRY_USER -p $CI_JOB_TOKEN $CI_REGISTRY
+  script:
+    - docker pull $IMAGE_LATEST || true
+    # No attestation: the registry rejects the manifest list it adds ("blob unknown to registry")
+    - docker build --provenance=false --cache-from $IMAGE_LATEST -t $IMAGE_TAGGED $DOCKER_BUILD_ARGS .
+    - docker tag $IMAGE_TAGGED $IMAGE_LATEST
+    - docker push $IMAGE_TAGGED
+    - docker push $IMAGE_LATEST
+  after_script:
+    - docker rmi $IMAGE_TAGGED $IMAGE_LATEST || true
+
+# OCI registry: CHART=oci://<host>/<path>, CHART_REPO empty (gitlab.sqb.uz).
+# Helm repo: CHART=<repo>/<name> with CHART_REPO set (latif mirror).
+.chart-login: &chart-login
+  - |
+    if [ -n "$CHART_REPO" ]; then
+      helm repo add "${CHART%%/*}" "$CHART_REPO" --username $CI_REGISTRY_USER --password $CI_JOB_TOKEN
+    else
+      helm registry login -u $CI_REGISTRY_USER -p $CI_JOB_TOKEN $DOCKER_REGISTRY
+    fi
+
+.helm-deploy-template:
+  # The image's entrypoint is helm; a docker-executor runner needs a shell
+  image:
+    name: alpine/helm:3.19
+    entrypoint: [""]
+  stage: deploy
+  resource_group: $CI_ENVIRONMENT_NAME
+  script:
+    - if [ -n "$VERSION" ]; then TAG=${VERSION#v}; fi
+    - *chart-login
+    # a cancelled job leaves the release pending and every later upgrade fails; undo it first
+    - |
+      if [ -n "$(helm list -n "$NAMESPACE" --pending -q -f "^${APP_NAME}\$")" ]; then
+        if [ "$(helm history "$APP_NAME" -n "$NAMESPACE" --max 2 -o json | grep -o '"revision"' | wc -l)" -gt 1 ]; then
+          helm rollback "$APP_NAME" -n "$NAMESPACE" --wait --timeout 5m
+        else
+          helm uninstall "$APP_NAME" -n "$NAMESPACE" --wait --timeout 5m
+        fi
+      fi
+    - |
+       helm upgrade --install ${APP_NAME} -n ${NAMESPACE} ${CHART} \
+       --set pod.image=${IMAGE_BASE},pod.tag=${TAG} \
+       -f helm/values.yaml -f helm/values-${CI_ENVIRONMENT_NAME}.yaml \
+       --description "App version ${APP_NAME} - ${TAG}" \
+       --version ${CHART_VERSION} \
+       --wait --timeout 10m ${HELM_ARGS}
+
+docker-image-build:
+  extends: .docker-image-build
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^(master|dev|test|staging)$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+deploy-dev:
+  extends: .helm-deploy-template
+  needs: [docker-image-build]
+  environment:
+    name: dev
+  variables:
+    NAMESPACE: crm-ms-dev
+  tags:
+    - tekmetes-k8s-qa-deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev"
+
+deploy-test:
+  extends: .helm-deploy-template
+  needs: [docker-image-build]
+  environment:
+    name: test
+  variables:
+    NAMESPACE: crm-ms-test
+  tags:
+    - tekmetes-k8s-qa-deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == "test"
+
+deploy-staging:
+  extends: .helm-deploy-template
+  needs: [docker-image-build]
+  environment:
+    name: staging
+  variables:
+    NAMESPACE: crm-ms-staging
+  tags:
+    - tekmetes-k8s-qa-deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
+
+deploy-prod:
+  extends: .helm-deploy-template
+  needs: [docker-image-build]
+  environment:
+    name: prod
+  variables:
+    NAMESPACE: crm-ms
+  tags:
+    - tekmetes-k8s-prod-deploy
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: manual

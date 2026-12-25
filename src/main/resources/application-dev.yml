@@ -1,0 +1,21 @@
+# Local development: no JWT, readable errors, request/response bodies in the log, 100% trace sampling.
+crm:
+  core:
+    exception:
+      include-stack-trace: true
+  starter:
+    client:
+      token-url: ${AUTH_TOKEN_URL:http://auth-service/internal/v1/auth/service-token}
+    observability:
+      enabled: true
+    web:
+      request-logging:
+        body: true
+    security:
+      # no JWT means no session id: @RequireActiveSession endpoints answer 401 here, by design (never skipped)
+      jwt:
+        enabled: false
+
+logging:
+  level:
+    uz.sqb: DEBUG
