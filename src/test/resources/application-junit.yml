@@ -1,7 +1,7 @@
 # Tests run on in-memory H2: Hibernate creates the tables, Liquibase (PostgreSQL SQL) stays off, no JWT.
 spring:
   datasource:
-    url: jdbc:h2:mem:rrn;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:rrn;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;NON_KEYWORDS=VALUE
     username: sa
     password: ""
   jpa:

@@ -2,17 +2,17 @@
 
 For on-call. Deploy and pipeline: `ci-cd` skill; pod requirements: `helm` skill; Vault keys: `helm/vault-keys.md`.
 
-| | dev | staging | prod |
-|---|---|---|---|
-| Namespace | `crm-ms-dev` (team minikube) | `crm-ms-staging` | `crm-ms` |
-| Deployed from | `dev` branch, automatic | `staging` branch, automatic | `vX.Y.Z` tag, manual |
-| Replicas | 1 | HPA 2-6 | HPA 2-6 |
+| | dev | test (QA) | staging (pre-prod) | prod |
+|---|---|---|---|---|
+| Namespace | `crm-ms-dev` (team minikube) | `crm-ms-test` | `crm-ms-staging` | `crm-ms` |
+| Deployed from | `dev` branch, automatic | `test` branch, automatic | `staging` branch, automatic | `vX.Y.Z` tag on `master`, manual |
+| Replicas | 1 | 2 | 2 | 2 (no HPA in the base-chart) |
 
 ## Depends on
 
 | Dependency | If it is down |
 |---|---|
-| PostgreSQL (own database `rrn`) | readiness DOWN, pods out of the Service; every endpoint fails |
+| PostgreSQL (own database `rrn_service_<env>`) | readiness DOWN, pods out of the Service; every endpoint fails |
 | valkey-cache | caches skipped (methods run against the database), slower; readiness DOWN |
 | RabbitMQ | readiness DOWN; events of changes committed meanwhile are not delivered (no outbox) |
 | auth-service | JWT keys cached; service token login fails when the cached token expires: calls to other services fail |

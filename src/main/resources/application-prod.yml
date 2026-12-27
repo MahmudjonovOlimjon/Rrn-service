@@ -10,6 +10,7 @@ spring:
     password: ${DB_PASSWORD}
   rabbitmq:
     host: ${RABBITMQ_HOST}
+    virtual-host: ${RABBITMQ_VHOST}
     username: ${RABBITMQ_USERNAME}
     password: ${RABBITMQ_PASSWORD}
   security:

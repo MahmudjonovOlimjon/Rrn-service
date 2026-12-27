@@ -10,9 +10,13 @@ spring:
   jpa:
     open-in-view: false
   liquibase:
-    # common-data: off by default, this service owns its schema (db/changelog/db.changelog-master.sql)
+    # common-data: off by default and looks for db.changelog-master.sql; this service owns its schema in the yaml below
     enabled: true
+    change-log: classpath:db/changelog/db.changelog-master.yaml
   data:
+    web:
+      pageable:
+        max-page-size: 100
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
@@ -20,6 +24,8 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
+    # one vhost shared by all services of the environment; each service has its own user in it
+    virtual-host: ${RABBITMQ_VHOST:/}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
 

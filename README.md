@@ -10,7 +10,7 @@ of service-template, rules: the `crm-skills` plugin).
 | Application name / client id | `rrn-service` |
 | mlt module | `RRN` |
 | API / internal paths | `/api/v1/rrn`, `/internal/v1/rrn` |
-| Database | `rrn` (own database and user per environment) |
+| Database | `rrn_service_<env>` (own database and user per environment); local default `rrn` |
 | Vault | `crm-ms-<env>/rrn-service`, client secret `crm-ms-<env>/clients/rrn-service` (keys: `helm/vault-keys.md`) |
 
 ## Build and run
